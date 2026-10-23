@@ -1,3 +1,5 @@
+import { downloadCanvas } from '../services/downloadCanvas';
+import { usePersistentState, hasSavedState } from '../services/usePersistentState';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Photo } from '../types';
 import { Palette, Download, Type, Layout, Image as ImageIcon, Check, Frame, Box, Sliders, Move, ZoomIn, RotateCcw, MousePointer2, Sparkles, Droplet } from 'lucide-react';
@@ -39,51 +41,51 @@ const SOLID_COLORS = ['#ffffff', '#000000', '#f5f5f5', '#1a1a1a', '#1c1917', '#f
 const TEXT_COLORS = ['#000000', '#ffffff', '#333333', '#888888', '#1c1917', '#e7e5e4', '#fbbf24', '#ef4444', '#3b82f6', '#10b981', '#8b5cf6'];
 
 export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
-  const [selectedId, setSelectedId] = useState<string | null>(photos.length > 0 ? photos[0].id : null);
-  const [mode, setMode] = useState<Mode>('poster');
+  const [selectedId, setSelectedId] = usePersistentState<string | null>('poster.selectedId', photos.length > 0 ? photos[0].id : null);
+  const [mode, setMode] = usePersistentState<Mode>('poster.mode', 'poster');
   
   // Poster State
-  const [template, setTemplate] = useState<TemplateType>('minimal');
-  const [title, setTitle] = useState('');
-  const [subtitle, setSubtitle] = useState("RAY'S PHOTOGRAPH");
+  const [template, setTemplate] = usePersistentState<TemplateType>('poster.template', 'minimal');
+  const [title, setTitle] = usePersistentState('poster.title', '');
+  const [subtitle, setSubtitle] = usePersistentState('poster.subtitle', "RAY'S PHOTOGRAPH");
   
   // Background State
-  const [bgMode, setBgMode] = useState<'solid' | 'gradient'>('solid');
-  const [bgColor, setBgColor] = useState('#ffffff');
-  const [bgGradientId, setBgGradientId] = useState(GRADIENTS[0].id);
+  const [bgMode, setBgMode] = usePersistentState<'solid' | 'gradient'>('poster.bgMode', 'solid');
+  const [bgColor, setBgColor] = usePersistentState('poster.bgColor', '#ffffff');
+  const [bgGradientId, setBgGradientId] = usePersistentState('poster.bgGradientId', GRADIENTS[0].id);
 
   // Typography State
-  const [titleFont, setTitleFont] = useState(FONT_OPTIONS[0].value);
-  const [bodyFont, setBodyFont] = useState(FONT_OPTIONS[0].value);
-  const [titleColor, setTitleColor] = useState('#000000');
-  const [subtitleColor, setSubtitleColor] = useState('#666666');
+  const [titleFont, setTitleFont] = usePersistentState('poster.titleFont', FONT_OPTIONS[0].value);
+  const [bodyFont, setBodyFont] = usePersistentState('poster.bodyFont', FONT_OPTIONS[0].value);
+  const [titleColor, setTitleColor] = usePersistentState('poster.titleColor', '#000000');
+  const [subtitleColor, setSubtitleColor] = usePersistentState('poster.subtitleColor', '#666666');
   
   // Text Opacity State
-  const [titleOpacity, setTitleOpacity] = useState(1);
-  const [subtitleOpacity, setSubtitleOpacity] = useState(1);
+  const [titleOpacity, setTitleOpacity] = usePersistentState('poster.titleOpacity', 1);
+  const [subtitleOpacity, setSubtitleOpacity] = usePersistentState('poster.subtitleOpacity', 1);
   
   // Text Effects State
-  const [enableShadow, setEnableShadow] = useState(false);
-  const [shadowBlur, setShadowBlur] = useState(10);
-  const [enableStroke, setEnableStroke] = useState(false);
-  const [strokeWidth, setStrokeWidth] = useState(2);
-  const [strokeColor, setStrokeColor] = useState('#ffffff');
+  const [enableShadow, setEnableShadow] = usePersistentState('poster.enableShadow', false);
+  const [shadowBlur, setShadowBlur] = usePersistentState('poster.shadowBlur', 10);
+  const [enableStroke, setEnableStroke] = usePersistentState('poster.enableStroke', false);
+  const [strokeWidth, setStrokeWidth] = usePersistentState('poster.strokeWidth', 2);
+  const [strokeColor, setStrokeColor] = usePersistentState('poster.strokeColor', '#ffffff');
   
   // Text Transform State
-  const [textScale, setTextScale] = useState(1);
-  const [textOffset, setTextOffset] = useState({ x: 0, y: 0 });
+  const [textScale, setTextScale] = usePersistentState('poster.textScale', 1);
+  const [textOffset, setTextOffset] = usePersistentState('poster.textOffset', { x: 0, y: 0 });
 
   // Frame State
-  const [frameType, setFrameType] = useState<FrameType>('black');
-  const [frameText, setFrameText] = useState("RAY's photograph");
-  const [frameTextColor, setFrameTextColor] = useState('#888888');
+  const [frameType, setFrameType] = usePersistentState<FrameType>('poster.frameType', 'black');
+  const [frameText, setFrameText] = usePersistentState('poster.frameText', "RAY's photograph");
+  const [frameTextColor, setFrameTextColor] = usePersistentState('poster.frameTextColor', '#888888');
   
   // Common State
-  const [filter, setFilter] = useState<FilterType>('none');
+  const [filter, setFilter] = usePersistentState<FilterType>('poster.filter', 'none');
   
   // Crop/Transform State
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = usePersistentState('poster.zoom', 1);
+  const [pan, setPan] = usePersistentState('poster.pan', { x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   
@@ -91,8 +93,13 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const selectedPhoto = photos.find(p => p.id === selectedId);
 
+  const previousPhotoId = useRef(hasSavedState('poster.title') ? selectedId : null);
+  const previousLayout = useRef<string | null>(hasSavedState('poster.title') ? template + ":" + mode : null);
+
   // Update default colors when template changes
   useEffect(() => {
+    if (previousLayout.current === (template + ":" + mode)) return;
+    previousLayout.current = template + ":" + mode;
     if (mode === 'poster') {
         switch(template) {
             case 'minimal': setTitleColor('#000000'); setSubtitleColor('#666666'); break;
@@ -108,6 +115,7 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
   // Load Image when selection changes
   useEffect(() => {
     if (selectedPhoto) {
+        if (previousPhotoId.current !== selectedId) {
         setTitle(selectedPhoto.title);
         // Reset crop on new photo
         setZoom(1);
@@ -119,6 +127,9 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
         setTitleOpacity(1);
         setSubtitleOpacity(1);
 
+        setSelectedId(selectedId);
+        previousPhotoId.current = selectedId;
+        }
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.src = selectedPhoto.url;
@@ -127,7 +138,7 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
             draw();
         };
     }
-  }, [selectedId]);
+  }, [selectedId, selectedPhoto?.url]);
 
   const applyFilter = (ctx: CanvasRenderingContext2D) => {
       switch(filter) {
@@ -543,13 +554,11 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
     draw();
   }, [draw]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!canvasRef.current) return;
-    const link = document.createElement('a');
     const suffix = mode === 'poster' ? 'poster' : 'framed';
-    link.download = `rays-photograph-${suffix}-${(title || 'artwork').replace(/\s+/g, '-').toLowerCase()}.png`;
-    link.href = canvasRef.current.toDataURL('image/png', 1.0);
-    link.click();
+    try { await downloadCanvas(canvasRef.current, `rays-photograph-${suffix}-${(title || 'artwork').replace(/\s+/g, '-').toLowerCase()}.png`); }
+    catch { alert('图片导出失败，请重试。'); }
   };
 
   const handleResetTransform = () => {
@@ -1073,7 +1082,7 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
                             <label className="text-xs text-skin-muted block">主标题内容</label>
                             <input 
                                 type="text" 
-                                value={title}
+                                aria-label="海报主标题" value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 className="w-full bg-skin-base border border-skin-border rounded-lg px-3 py-2 text-skin-text focus:outline-none focus:border-orange-500 transition-colors text-sm"
                             />
@@ -1093,7 +1102,7 @@ export const PosterStudio: React.FC<PosterStudioProps> = ({ photos }) => {
                              <label className="text-xs text-skin-muted block">副标题内容</label>
                             <input 
                                 type="text" 
-                                value={subtitle}
+                                aria-label="海报副标题" value={subtitle}
                                 onChange={(e) => setSubtitle(e.target.value)}
                                 className="w-full bg-skin-base border border-skin-border rounded-lg px-3 py-2 text-skin-text focus:outline-none focus:border-orange-500 transition-colors text-sm"
                             />

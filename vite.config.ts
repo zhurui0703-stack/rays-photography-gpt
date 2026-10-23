@@ -7,6 +7,7 @@ export default defineConfig(() => {
       server: {
         port: 3000,
         host: '0.0.0.0',
+        allowedHosts: ['terminal.local'],
       },
       plugins: [react()],
       // AI is disabled until a server-side proxy is configured. Never embed keys in the browser.

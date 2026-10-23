@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { AI_ENABLED, AI_DISABLED_MESSAGE } from '../services/aiAvailability';
+import { usePersistentState, hasSavedState } from '../services/usePersistentState';
+import React, { useState, useEffect, useRef } from 'react';
 import { Photo } from '../types';
 import { PhotoGrid } from './PhotoGrid';
 import { generateStory } from '../services/geminiService';
@@ -49,22 +51,22 @@ const FONT_OPTIONS = [
 const TEXT_COLORS = ['#1c1917', '#44403c', '#78716c', '#000000', '#ffffff', '#e7e5e4', '#a8a29e'];
 
 export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [story, setStory] = useState<{title: string, content: string} | null>(null);
+  const [selectedIds, setSelectedIds] = usePersistentState<Set<string>>('story.selectedIds', new Set());
+  const [story, setStory] = usePersistentState<{title: string, content: string} | null>('story.story', null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [genre, setGenre] = useState<Genre>('prose');
-  const [length, setLength] = useState<Length>('medium');
+  const [genre, setGenre] = usePersistentState<Genre>('story.genre', 'prose');
+  const [length, setLength] = usePersistentState<Length>('story.length', 'medium');
 
   // Editing State
   const [isEditing, setIsEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftContent, setDraftContent] = useState('');
-  const [draftDate, setDraftDate] = useState(new Date().toLocaleDateString());
+  const [draftTitle, setDraftTitle] = usePersistentState('story.draftTitle', '');
+  const [draftContent, setDraftContent] = usePersistentState('story.draftContent', '');
+  const [draftDate, setDraftDate] = usePersistentState('story.draftDate', new Date().toLocaleDateString());
 
   // Style State
   const [isStyling, setIsStyling] = useState(false);
-  const [styleConfig, setStyleConfig] = useState({
+  const [styleConfig, setStyleConfig] = usePersistentState('story.styleConfig', {
       bg: BG_PRESETS[0],
       titleColor: '#1c1917',
       bodyColor: '#44403c',
@@ -73,8 +75,12 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
 
   const [copySuccess, setCopySuccess] = useState(false);
 
+  const previousStory = useRef(hasSavedState('story.draftTitle') ? story : null);
+
   // Sync draft with story when story changes
   useEffect(() => {
+    if (previousStory.current === story) return;
+    previousStory.current = story;
     if (story) {
         setDraftTitle(story.title);
         setDraftContent(story.content);
@@ -93,6 +99,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
   };
 
   const handleGenerate = async () => {
+    if (!AI_ENABLED) { alert(AI_DISABLED_MESSAGE); return; }
     if (selectedIds.size === 0) return;
     setIsGenerating(true);
     setIsEditing(false);
@@ -260,7 +267,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
       ctx.fillStyle = styleConfig.bodyColor; 
       ctx.globalAlpha = 0.6; // Muted look for meta
       ctx.font = `16px ${styleConfig.font.value}`;
-      ctx.fillText(`By Gemini  •  ${draftDate}`, PADDING, cursorY);
+      ctx.fillText(`{AI_ENABLED ? 'By Gemini' : '摄影手记'}  •  ${draftDate}`, PADDING, cursorY);
       ctx.globalAlpha = 1.0;
       
       // Draw Separator Line
@@ -357,7 +364,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
             <h2 className="text-2xl font-bold text-skin-text flex items-center gap-2">
                 <PenTool className="text-orange-500" /> Storyteller
             </h2>
-            <p className="text-skin-muted text-sm mt-1">选择 1-5 张照片，让 Gemini 为您撰写一篇摄影故事。</p>
+            <p className="text-skin-muted text-sm mt-1">选择照片并手动撰写故事；AI 生成功能暂未接入。</p>
         </div>
         
         <div className="flex flex-col md:flex-row items-start md:items-center gap-4 w-full xl:w-auto">
@@ -404,6 +411,11 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                  <span className="text-sm font-medium text-skin-muted whitespace-nowrap">
                      已选 {selectedIds.size}/5
                  </span>
+                 <button onClick={() => {
+                    if (story) { setIsEditing(true); return; }
+                    const next = { title: '我的摄影故事', content: '在这里记录照片背后的故事。' };
+                    setStory(next); setIsEditing(true);
+                 }} className="px-4 py-2 rounded-full border border-skin-border text-sm whitespace-nowrap">手动写故事</button>
                  <button
                     onClick={handleGenerate}
                     disabled={selectedIds.size === 0 || isGenerating}
@@ -621,7 +633,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                                 {isEditing ? (
                                     <input 
                                         type="text"
-                                        value={draftTitle}
+                                        aria-label="故事标题" value={draftTitle}
                                         onChange={(e) => setDraftTitle(e.target.value)}
                                         className="w-full text-2xl font-bold bg-transparent border-b-2 border-orange-500 focus:outline-none mb-2"
                                         style={{ color: styleConfig.titleColor }}
@@ -641,7 +653,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                                     className="flex items-center gap-2 text-xs uppercase tracking-wider mt-2 opacity-60"
                                     style={{ color: styleConfig.bodyColor }}
                                 >
-                                    <span>By Gemini</span>
+                                    <span>{AI_ENABLED ? 'By Gemini' : '摄影手记'}</span>
                                     <span>•</span>
                                     <span className="bg-black/5 px-1.5 py-0.5 rounded font-bold">
                                         {GENRE_OPTIONS.find(g => g.id === genre)?.label}
@@ -663,7 +675,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                             
                             {isEditing ? (
                                 <textarea 
-                                    value={draftContent}
+                                    aria-label="故事正文" value={draftContent}
                                     onChange={(e) => setDraftContent(e.target.value)}
                                     className="w-full h-96 p-4 bg-white/50 border border-stone-200 rounded-lg text-sm leading-loose focus:outline-none focus:border-orange-500 resize-none"
                                     style={{ color: styleConfig.bodyColor }}

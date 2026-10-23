@@ -157,6 +157,7 @@ export const PhotoModal: React.FC<PhotoModalProps> = ({
         {/* Close Button */}
         <button 
           onClick={handleClose}
+          aria-label="关闭照片详情"
           className="absolute top-4 right-4 z-20 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white backdrop-blur-md transition-colors"
         >
           <X size={20} />
@@ -182,6 +183,7 @@ export const PhotoModal: React.FC<PhotoModalProps> = ({
                         <input
                             autoFocus
                             type="text"
+                            aria-label="作品标题"
                             value={titleValue}
                             onChange={(e) => setTitleValue(e.target.value)}
                             onBlur={handleSaveTitle}
@@ -194,7 +196,7 @@ export const PhotoModal: React.FC<PhotoModalProps> = ({
                             }}
                             className="flex-1 bg-skin-base border-b border-orange-500 text-2xl font-bold text-skin-text focus:outline-none py-1"
                         />
-                         <button onClick={handleSaveTitle} className="text-green-500 hover:text-green-400">
+                         <button aria-label="保存标题" onClick={handleSaveTitle} className="text-green-500 hover:text-green-400">
                             <Check size={20} />
                          </button>
                     </div>
@@ -208,6 +210,7 @@ export const PhotoModal: React.FC<PhotoModalProps> = ({
                         {photo.title}
                         </h2>
                         <button 
+                            aria-label="编辑标题"
                             onClick={() => setIsEditingTitle(true)} 
                             className="opacity-0 group-hover/title:opacity-100 text-skin-muted hover:text-skin-text transition-opacity p-1"
                         >
@@ -451,7 +454,7 @@ export const PhotoModal: React.FC<PhotoModalProps> = ({
           <div className="p-6 border-t border-skin-border bg-skin-element/30 flex gap-3">
              <a 
               href={photo.url} 
-              download={`${photo.title}.png`}
+              download={`${photo.title}.${({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[photo.mimeType || ''] || 'jpg'}`}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-skin-element hover:brightness-105 text-skin-text text-sm font-medium transition-all"
             >
               <Download size={16} />

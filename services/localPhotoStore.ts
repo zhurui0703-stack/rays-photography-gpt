@@ -32,6 +32,7 @@ export async function loadLocalPhotos(): Promise<Photo[]> {
     });
     return entries.map(({ image, ...data }) => ({
       ...data,
+      mimeType: data.mimeType || image.type,
       url: URL.createObjectURL(image),
     })).sort((a, b) => b.timestamp - a.timestamp);
   } finally {

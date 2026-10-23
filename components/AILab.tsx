@@ -1,3 +1,4 @@
+import { AI_DISABLED_MESSAGE } from '../services/aiAvailability';
 import React, { useState, useRef, useEffect } from 'react';
 import { Photo, ChatMessage } from '../types';
 import { chatAboutPhoto } from '../services/geminiService';
@@ -17,7 +18,7 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
   useEffect(() => {
     if (selectedPhoto) {
       setMessages([
-        { role: 'ai', text: `你好！我是你的 AI 摄影助手。关于这张《${selectedPhoto.title}》，你想聊点什么？比如构图建议、后期思路，或者为你生成一段朋友圈文案？` }
+        { role: 'ai', text: AI_DISABLED_MESSAGE }
       ]);
     }
   }, [selectedPhoto]);

@@ -1,3 +1,4 @@
+import { AI_DISABLED_MESSAGE } from './aiAvailability';
 import { GoogleGenAI, Type } from "@google/genai";
 import { AIAnalysisResult } from "../types";
 
@@ -18,11 +19,11 @@ const urlToBase64 = async (url: string): Promise<string> => {
 
 export const analyzeImage = async (base64Image: string): Promise<AIAnalysisResult> => {
   if (!process.env.API_KEY) {
-    console.warn("No API_KEY found. Returning mock data.");
+    // Offline upload remains available without making a network request.
     return {
       title: "未命名作品",
-      description: "API Key 缺失，无法生成描述。",
-      tags: ["待处理", "无 API Key"],
+      description: "",
+      tags: [],
       score: 0,
       detailedScore: { composition: 0, lighting: 0, details: 0, atmosphere: 0 }
     };
@@ -90,7 +91,7 @@ export const analyzeImage = async (base64Image: string): Promise<AIAnalysisResul
 };
 
 export const chatAboutPhoto = async (base64Image: string, prompt: string): Promise<string> => {
-   if (!process.env.API_KEY) return "请配置 API Key 以使用 AI 功能。";
+   if (!process.env.API_KEY) return AI_DISABLED_MESSAGE;
    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
    try {
      const response = await ai.models.generateContent({
@@ -194,7 +195,7 @@ export const generateStory = async (imageUrls: string[], genre: string = 'prose'
 };
 
 export const analyzePortfolioStyle = async (tags: string[], titles: string[]): Promise<string> => {
-    if (!process.env.API_KEY) return "请配置 API Key。";
+    if (!process.env.API_KEY) return AI_DISABLED_MESSAGE;
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     
     const prompt = `基于以下摄影作品的标签和标题，分析这位摄影师的艺术风格、擅长领域和情感基调。请用一段约 150 字的专业摄影评论风格的中文进行总结，态度鼓励且专业。

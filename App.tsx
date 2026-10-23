@@ -1,5 +1,7 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Photo, UploadStatus } from './types';
+import { usePersistentState } from './services/usePersistentState';
+import { AI_ENABLED, AI_DISABLED_MESSAGE } from './services/aiAvailability';
 import { analyzeImage } from './services/geminiService';
 import { loadLocalPhotos, saveLocalPhotos } from './services/localPhotoStore';
 import { PhotoUpload } from './components/PhotoUpload';
@@ -18,9 +20,16 @@ type View = 'gallery' | 'ailab' | 'story' | 'stats' | 'studio' | 'ppt' | 'collag
 type SortOption = 'date-desc' | 'date-asc' | 'score-desc' | 'score-asc';
 type Theme = 'dark' | 'light' | 'warm';
 
+// HTTP development previews may not expose randomUUID; getRandomValues still works.
+const createLocalId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+
 const App: React.FC = () => {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [storageReady, setStorageReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
+  const [storageError, setStorageError] = useState('');
+  const [draftError, setDraftError] = useState(false);
+  const pendingSaves = useRef(0);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -29,14 +38,14 @@ const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('gallery');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortOption, setSortOption] = useState<SortOption>('date-desc');
-  const [theme, setTheme] = useState<Theme>('dark');
+  const [theme, setTheme] = usePersistentState<Theme>('theme', 'dark');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Re-analyze State
   const [reanalyzingId, setReanalyzingId] = useState<string | null>(null);
 
   // Generate a random user ID for the session to track own comments
-  const currentUserId = useMemo(() => 'user-' + Math.random().toString(36).substr(2, 9), []);
+  const currentUserId = 'local-owner';
 
   // Tag Editing State
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -49,27 +58,51 @@ const App: React.FC = () => {
   const [isAddingBatchTag, setIsAddingBatchTag] = useState(false);
   const [batchTagValue, setBatchTagValue] = useState('');
 
-  // Restore locally saved photos before enabling writes.
+  // A failed read must never enable writes that could erase the saved library.
   useEffect(() => {
     let cancelled = false;
-    loadLocalPhotos()
-      .then(items => { if (!cancelled) setPhotos(items); })
-      .catch(error => { console.error('Unable to load local photos:', error); })
-      .finally(() => { if (!cancelled) setStorageReady(true); });
+    loadLocalPhotos().then(items => {
+      if (cancelled) { items.forEach(p => URL.revokeObjectURL(p.url)); return; }
+      setPhotos(items);
+      setStorageReady(true);
+      setSaveStatus('saved');
+    }).catch(error => {
+      console.error('Unable to load local photos:', error);
+      if (!cancelled) {
+        setSaveStatus('error');
+        setStorageError('照片读取失败，已暂停写入以保护现有数据。请检查浏览器存储权限后刷新重试。');
+      }
+    });
     return () => { cancelled = true; };
   }, []);
 
-  // Serialize database writes so a slow previous save cannot overwrite newer data.
   useEffect(() => {
     if (!storageReady) return;
-    saveQueue.current = saveQueue.current
-      .catch(() => {})
-      .then(() => saveLocalPhotos(photos))
-      .catch(error => {
-        console.error('Unable to save local photos:', error);
-        alert('照片未能保存在此浏览器中，请检查浏览器存储空间。');
-      });
+    pendingSaves.current += 1;
+    setSaveStatus('saving');
+    saveQueue.current = saveQueue.current.catch(() => {}).then(() => saveLocalPhotos(photos)).then(() => {
+      pendingSaves.current -= 1;
+      if (pendingSaves.current === 0) { setSaveStatus('saved'); setStorageError(''); }
+    }).catch(error => {
+      pendingSaves.current -= 1;
+      console.error('Unable to save local photos:', error);
+      setSaveStatus('error');
+      setStorageError('照片尚未保存成功。请保留本页并检查存储空间；可继续下载原图备份。');
+    });
   }, [photos, storageReady]);
+
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (pendingSaves.current > 0 || saveStatus === 'error') { event.preventDefault(); event.returnValue = ''; }
+    };
+    const onDraftError = () => setDraftError(true);
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('rays-draft-save-error', onDraftError);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('rays-draft-save-error', onDraftError);
+    };
+  }, [saveStatus]);
 
   useEffect(() => {
     if (editingTag && editInputRef.current) {
@@ -121,6 +154,8 @@ const App: React.FC = () => {
   }, [photos, selectedTag, sortOption, searchQuery]);
 
   const handleFileUpload = useCallback(async (file: File, userDescription: string) => {
+    if (!storageReady || isUploading) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(file.type)) { alert('请上传 JPEG、PNG、WEBP、GIF 或 AVIF 图片。'); return; }
     setIsUploading(true);
     setUploadStatus('analyzing');
 
@@ -129,7 +164,7 @@ const App: React.FC = () => {
       const objectUrl = URL.createObjectURL(file);
 
       // 2. Convert to Base64 for Gemini
-      const base64 = await new Promise<string>((resolve, reject) => {
+      const base64 = AI_ENABLED ? await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onloadend = () => {
             const result = reader.result as string;
@@ -139,23 +174,29 @@ const App: React.FC = () => {
         };
         reader.onerror = reject;
         reader.readAsDataURL(file);
-      });
+      }) : "";
 
       // 3. Analyze with Gemini
       const analysis = await analyzeImage(base64);
 
       const newPhoto: Photo = {
-        id: crypto.randomUUID(),
+        id: createLocalId(),
         url: objectUrl,
-        title: analysis.title,
-        description: analysis.description,
+        title: AI_ENABLED ? analysis.title : file.name.replace(/\.[^.]+$/, ''),
+        description: AI_ENABLED ? analysis.description : '',
         userDescription: userDescription, // Store user description
-        tags: analysis.tags,
+        tags: AI_ENABLED ? analysis.tags : [],
         score: analysis.score,
         detailedScore: analysis.detailedScore, // Store detailed scores
         timestamp: Date.now(),
         fileSize: (file.size / 1024 / 1024).toFixed(2) + ' MB',
-        dimensions: 'Calculated...',
+        dimensions: await new Promise<string>((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => resolve(`${image.naturalWidth} × ${image.naturalHeight}`);
+          image.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error('无法读取此图片，请使用 JPEG、PNG 或 WEBP')); };
+          image.src = objectUrl;
+        }),
+        mimeType: file.type,
         comments: [] // Initialize comments
       };
 
@@ -165,11 +206,12 @@ const App: React.FC = () => {
     } catch (error) {
       console.error("Upload failed", error);
       setUploadStatus('error');
+      alert('上传失败，请确认图片可以正常打开，再重试。');
     } finally {
       setIsUploading(false);
       setTimeout(() => setUploadStatus('idle'), 2000);
     }
-  }, []);
+  }, [storageReady, isUploading]);
 
   const handleDelete = useCallback((id: string) => {
     setPhotos(prev => prev.filter(p => p.id !== id));
@@ -184,6 +226,7 @@ const App: React.FC = () => {
   }, [selectedPhoto]);
 
   const handleReanalyze = useCallback(async (photo: Photo) => {
+    if (!AI_ENABLED) { alert(AI_DISABLED_MESSAGE); return; }
     if (reanalyzingId) return; 
     if (!window.confirm(`确定要让 AI 重新分析 "${photo.title}" 吗？\n这将重新生成标题、描述、标签和评分。`)) return;
 
@@ -224,7 +267,7 @@ const App: React.FC = () => {
     setPhotos(prev => prev.map(p => {
         if (p.id === photoId) {
             const newComment = {
-                id: crypto.randomUUID(),
+                id: createLocalId(),
                 text: text,
                 timestamp: Date.now(),
                 userId: currentUserId,
@@ -329,6 +372,8 @@ const App: React.FC = () => {
   // View Navigation Helper
   const NavButton = ({ view, icon: Icon, label }: { view: View, icon: any, label: string }) => (
     <button
+        aria-label={label}
+        title={label}
         onClick={() => {
             setCurrentView(view);
             setIsSelectionMode(false);
@@ -349,8 +394,8 @@ const App: React.FC = () => {
       {/* Header */}
       <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-skin-base/80 border-b border-skin-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-2 lg:gap-6">
+          <div className="flex flex-wrap lg:flex-nowrap justify-between items-center gap-2 py-3 min-h-16">
+            <div className="flex items-center gap-2 lg:gap-6 min-w-0 max-w-full">
               <div 
                 className="flex items-center gap-2 cursor-pointer flex-shrink-0" 
                 onClick={() => {
@@ -366,7 +411,7 @@ const App: React.FC = () => {
               </div>
 
               {/* Navigation Links */}
-              <nav className="flex items-center space-x-1 ml-2 lg:ml-4 bg-skin-card/50 p-1 rounded-full border border-skin-border overflow-x-auto no-scrollbar">
+              <nav className="flex min-w-0 items-center space-x-1 ml-2 lg:ml-4 bg-skin-card/50 p-1 rounded-full border border-skin-border overflow-x-auto no-scrollbar">
                 <NavButton view="gallery" icon={LayoutGrid} label="作品集" />
                 <NavButton view="story" icon={BookOpen} label="故事" />
                 <NavButton view="studio" icon={Palette} label="图片设计" />
@@ -404,6 +449,7 @@ const App: React.FC = () => {
                 </div>
 
                 <button
+                disabled={!storageReady || isUploading}
                 onClick={() => setShowUploadModal(true)}
                 className="flex items-center gap-2 px-4 py-2 rounded-full bg-skin-text text-skin-base font-medium text-sm hover:opacity-90 transition-colors shadow-lg active:scale-95 flex-shrink-0"
                 >
@@ -416,6 +462,13 @@ const App: React.FC = () => {
         </div>
       </header>
 
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 text-xs text-skin-muted flex flex-wrap gap-x-4 gap-y-2" role="status">
+        <span>{saveStatus === 'loading' ? '正在读取照片…' : saveStatus === 'saving' ? '正在保存，请稍候…' : saveStatus === 'saved' ? '照片已保存到此浏览器' : '保存异常'}</span>
+        <span>本机保存 · 不跨设备同步</span>
+        <span>AI 暂未接入 · 可手动编辑与设计</span>
+        {storageError && <p className="w-full text-red-500" role="alert">{storageError}</p>}
+        {draftError && <p className="w-full text-red-500" role="alert">设计草稿未能保存，请检查浏览器存储权限和空间，并及时导出作品。</p>}
+      </div>
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative">
         {currentView === 'gallery' && (
@@ -427,11 +480,12 @@ const App: React.FC = () => {
                 </div>
                 <h2 className="text-2xl font-bold text-skin-text mb-2">暂无作品</h2>
                 <p className="text-skin-muted max-w-md mb-8">
-                  上传您的摄影作品，构建您的 AI 智能作品集。
-                  RAY's photograph 将自动为您的作品添加标签和描述。
+                  上传您的摄影作品，整理属于自己的光影记录。
+                  可手动编辑标题、标签和手记，随后进入设计工作室。
                 </p>
                 <button
-                  onClick={() => setShowUploadModal(true)}
+                  disabled={!storageReady || isUploading}
+                onClick={() => setShowUploadModal(true)}
                   className="px-6 py-3 rounded-lg bg-skin-element hover:brightness-110 text-skin-text transition-all border border-skin-border"
                 >
                   开始上传

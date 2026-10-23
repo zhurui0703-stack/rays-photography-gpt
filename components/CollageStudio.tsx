@@ -1,3 +1,5 @@
+import { downloadCanvas } from '../services/downloadCanvas';
+import { usePersistentState, hasSavedState } from '../services/usePersistentState';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Photo } from '../types';
 import { 
@@ -41,26 +43,26 @@ const FONT_OPTIONS = [
 ];
 
 export const CollageStudio: React.FC<CollageStudioProps> = ({ photos }) => {
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('vertical');
+  const [selectedIds, setSelectedIds] = usePersistentState<string[]>('collage.selectedIds', []);
+  const [layoutMode, setLayoutMode] = usePersistentState<LayoutMode>('collage.layoutMode', 'vertical');
   
   // Appearance
-  const [spacing, setSpacing] = useState(20);
-  const [padding, setPadding] = useState(40);
-  const [bgColor, setBgColor] = useState('#ffffff');
-  const [roundness, setRoundness] = useState(0);
+  const [spacing, setSpacing] = usePersistentState('collage.spacing', 20);
+  const [padding, setPadding] = usePersistentState('collage.padding', 40);
+  const [bgColor, setBgColor] = usePersistentState('collage.bgColor', '#ffffff');
+  const [roundness, setRoundness] = usePersistentState('collage.roundness', 0);
 
   // Size & Ratio
-  const [aspectRatio, setAspectRatio] = useState<number | 'original'>('original');
-  const [imageScale, setImageScale] = useState(1);
+  const [aspectRatio, setAspectRatio] = usePersistentState<number | 'original'>('collage.aspectRatio', 'original');
+  const [imageScale, setImageScale] = usePersistentState('collage.imageScale', 1);
 
   // Text State
-  const [showText, setShowText] = useState(false);
-  const [textContent, setTextContent] = useState("My Collection");
-  const [textFont, setTextFont] = useState(FONT_OPTIONS[0].value);
-  const [textColor, setTextColor] = useState('#1a1a1a');
-  const [textScale, setTextScale] = useState(1);
-  const [textOffset, setTextOffset] = useState({ x: 0, y: 0 });
+  const [showText, setShowText] = usePersistentState('collage.showText', false);
+  const [textContent, setTextContent] = usePersistentState('collage.textContent', "My Collection");
+  const [textFont, setTextFont] = usePersistentState('collage.textFont', FONT_OPTIONS[0].value);
+  const [textColor, setTextColor] = usePersistentState('collage.textColor', '#1a1a1a');
+  const [textScale, setTextScale] = usePersistentState('collage.textScale', 1);
+  const [textOffset, setTextOffset] = usePersistentState('collage.textOffset', { x: 0, y: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -139,7 +141,7 @@ export const CollageStudio: React.FC<CollageStudioProps> = ({ photos }) => {
     if (!ctx) return;
 
     // 1. Load all images
-    const loadedImages = await Promise.all(selectedIds.map(id => {
+    const loadedImages = await Promise.all(selectedIds.filter(id => photos.some(p => p.id === id)).map(id => {
         const p = photos.find(photo => photo.id === id);
         return new Promise<{img: HTMLImageElement, aspect: number}>((resolve, reject) => {
             if (!p) { reject(null); return; }
@@ -314,12 +316,10 @@ export const CollageStudio: React.FC<CollageStudioProps> = ({ photos }) => {
     draw();
   }, [draw]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!canvasRef.current) return;
-    const link = document.createElement('a');
-    link.download = `collage-${layoutMode}-${Date.now()}.png`;
-    link.href = canvasRef.current.toDataURL('image/png', 1.0);
-    link.click();
+    try { await downloadCanvas(canvasRef.current, `collage-${layoutMode}-${Date.now()}.png`); }
+    catch { alert('图片导出失败，请重试。'); }
   };
 
   if (photos.length === 0) {

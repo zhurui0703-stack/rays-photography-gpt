@@ -22,6 +22,7 @@ export interface Photo {
   tags: string[];
   timestamp: number;
   fileSize?: string;
+  mimeType?: string;
   dimensions?: string;
   score?: number; // 总分 (保持兼容)
   detailedScore?: DetailedScore; // 详细评分

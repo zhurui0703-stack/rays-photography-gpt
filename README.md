@@ -1,27 +1,50 @@
-# RAY's Photograph — local recovery version
+# RAY's Photograph
 
-This branch restores the existing React/Vite photography site without publishing API secrets.
+个人摄影网站，沿用原项目的 React + TypeScript + Vite 代码、界面和深色／浅色／暖色主题。
 
-## Run locally
+## 来源与维护
 
-Requires Node.js 22 (or another Node version supported by Vite 6).
+- 原仓库：`zhurui0703-stack/-666`（只读，未修改任何代码、分支或历史）。
+- 导入分支：`fix/restore-photography-site-20261021`。
+- 导入提交：`a98be2f6c52982b2f5fca1d498fe6258022a1ecb`，原始 23 个文件按 Git blob 校验完整复制。
+- 独立仓库：`zhurui0703-stack/rays-photography-gpt`。导入保存为快照，不重写或复制原仓库所有分支的历史。
+- 后续仅在开发分支修改，检查后创建 PR，经所有者确认再合并 `main`。GitHub Actions 执行类型检查、存储测试和生产构建。
+
+## 本地运行
+
+使用 Node.js 22：
 
 ```sh
-npm install
+npm ci
 npm run check
+npm test
+npm run build
 npm run dev
 ```
 
-Open the Vite localhost address shown by the terminal. To check the production bundle, run `npm run build`.
+## 当前功能
 
-## Recovery behavior
+保留作品集、照片详情、标签、AI 实验室、摄影故事、图片设计／相框、拼图、演示和统计模块。普通照片上传、手动标题／标签编辑、删除、原图下载、设计和故事编辑无需 Gemini API。
 
-- The React app is mounted using `/index.tsx` from `index.html`.
-- Uploading and manually editing photographs works without a Gemini key. The AI analysis service returns its offline placeholder result; AI chat, stories, and style analysis remain unavailable until a private server-side API proxy is added.
-- Photos, metadata, tags and edits persist in **IndexedDB in this browser on this device**. This is not a cloud backup or cross-device sync. Clearing website data/private browsing may erase them. Large libraries depend on available browser storage quota.
-- The key is deliberately **not** injected into the frontend bundle. Never place a real API key into `vite.config.ts` or `VITE_*` browser environment variables.
-- The existing styling still depends on the Tailwind CDN; production bundling and a service-side Gemini integration are follow-up work.
+- Gemini 暂停接入：AI 分析、聊天、故事生成与 AI 样式建议会提示不可用；手动写故事仍可使用。重新分析不会用占位数据覆盖已有内容。
+- Tailwind 已改为本地生产编译，移除运行时 CDN 依赖。展示字体仍可请求 Google Fonts，网络不可用时使用系统字体回退。
+- 原有演示工作室导出的是 PNG 幻灯图片，并非 `.pptx` 文件。图片设计和拼图也导出 PNG。
+- 上传文件支持 JPEG、PNG、WebP、GIF、AVIF；动态图编辑／设计输出为静态图片，不支持相机 RAW。
+- 页面采用响应式布局，优先验证电脑端；手机真机交互尚待验证。
 
-## Validation
+## 保存与隐私
 
-A GitHub Actions workflow attempts `npm run check` and `npm run build` on this repair branch and on PRs. If Actions are unavailable for this repository, run those commands locally.
+照片原始文件、标题、标签、描述、评论等存入 **当前浏览器、当前站点来源的 IndexedDB**；主题、故事和设计草稿存入 localStorage。各工作室保留当前草稿，不是多文档项目管理。
+
+刷新或关闭后重新打开同一浏览器同一网址，可恢复已成功保存的数据。保存状态和失败提示显示在页面中；未完成保存时关闭页面会提示。读取失败时不会以空照片列表覆盖已有数据库。
+
+**目前没有云端照片备份或跨设备同步。** 清除网站数据、隐私模式结束、浏览器存储回收、配额不足或更换设备可能造成数据丢失。重要原片请保留外部备份。GitHub 和 Sites 版本只保存代码，不包含使用时上传的照片或草稿。旧网站、本地预览和正式 Sites 地址各有独立存储，旧照片不会随代码迁移自动出现。
+
+Sites 配置保持仅所有者可访问；不得公开或扩大分享范围。前端不含 API 密钥。后续 AI 恢复必须通过经过身份验证的安全服务端接口，不要把密钥写入 `VITE_*` 或前端构建配置。
+
+## 本次验证
+
+- TypeScript 检查及生产构建。
+- IndexedDB 测试覆盖照片字节、标题／标签／手记修改、数据库重新打开、删除持久化，以及保存失败保留旧数据。
+- 浏览器验证离线上传、编辑、原图下载、刷新恢复、主题切换、海报草稿恢复和 PNG 导出、手动故事刷新恢复。
+- 详细检查范围和未验证项见迁移 PR；没有宣称所有设计组合或手机设备均已测试。

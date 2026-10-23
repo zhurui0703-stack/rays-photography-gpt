@@ -1,3 +1,5 @@
+import { downloadCanvas } from '../services/downloadCanvas';
+import { usePersistentState, hasSavedState } from '../services/usePersistentState';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Photo } from '../types';
 import { Presentation, Download, Type, LayoutTemplate, Image as ImageIcon, Check, Move, ZoomIn, RotateCcw, ArrowLeftRight, ArrowUpDown, MousePointer2, Scaling, Palette, Droplet, BoxSelect, Sparkles } from 'lucide-react';
@@ -32,41 +34,41 @@ const GRADIENTS = [
 const SOLID_COLORS = ['#ffffff', '#000000', '#f5f5f5', '#1a1a1a', '#1c1917', '#fdf2f8', '#ecfeff', '#fffbeb'];
 
 export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
-  const [selectedId, setSelectedId] = useState<string | null>(photos.length > 0 ? photos[0].id : null);
+  const [selectedId, setSelectedId] = usePersistentState<string | null>('slides.selectedId', photos.length > 0 ? photos[0].id : null);
   
   // Slide State
-  const [layout, setLayout] = useState<SlideLayout>('split-right');
-  const [layoutRatio, setLayoutRatio] = useState(0.5); // Image proportion
+  const [layout, setLayout] = usePersistentState<SlideLayout>('slides.layout', 'split-right');
+  const [layoutRatio, setLayoutRatio] = usePersistentState('slides.layoutRatio', 0.5); // Image proportion
   
   // Background State
-  const [bgMode, setBgMode] = useState<'solid' | 'gradient'>('solid');
-  const [bgColor, setBgColor] = useState('#ffffff');
-  const [bgGradientId, setBgGradientId] = useState(GRADIENTS[0].id);
+  const [bgMode, setBgMode] = usePersistentState<'solid' | 'gradient'>('slides.bgMode', 'solid');
+  const [bgColor, setBgColor] = usePersistentState('slides.bgColor', '#ffffff');
+  const [bgGradientId, setBgGradientId] = usePersistentState('slides.bgGradientId', GRADIENTS[0].id);
   
   // Text State
-  const [textColor, setTextColor] = useState('#1a1a1a');
-  const [textScale, setTextScale] = useState(1);
-  const [textOffset, setTextOffset] = useState({ x: 0, y: 0 });
-  const [heading, setHeading] = useState('');
-  const [bodyText, setBodyText] = useState('');
-  const [footer, setFooter] = useState("RAY's Photography Portfolio");
+  const [textColor, setTextColor] = usePersistentState('slides.textColor', '#1a1a1a');
+  const [textScale, setTextScale] = usePersistentState('slides.textScale', 1);
+  const [textOffset, setTextOffset] = usePersistentState('slides.textOffset', { x: 0, y: 0 });
+  const [heading, setHeading] = usePersistentState('slides.heading', '');
+  const [bodyText, setBodyText] = usePersistentState('slides.bodyText', '');
+  const [footer, setFooter] = usePersistentState('slides.footer', "RAY's Photography Portfolio");
 
   // Font State
-  const [headingFont, setHeadingFont] = useState(FONT_OPTIONS[0].value);
-  const [bodyFont, setBodyFont] = useState(FONT_OPTIONS[0].value);
-  const [footerFont, setFooterFont] = useState(FONT_OPTIONS[0].value);
+  const [headingFont, setHeadingFont] = usePersistentState('slides.headingFont', FONT_OPTIONS[0].value);
+  const [bodyFont, setBodyFont] = usePersistentState('slides.bodyFont', FONT_OPTIONS[0].value);
+  const [footerFont, setFooterFont] = usePersistentState('slides.footerFont', FONT_OPTIONS[0].value);
   
   // Text Effects State
-  const [enableShadow, setEnableShadow] = useState(false);
-  const [shadowBlur, setShadowBlur] = useState(10);
-  const [enableStroke, setEnableStroke] = useState(false);
-  const [strokeWidth, setStrokeWidth] = useState(2);
-  const [strokeColor, setStrokeColor] = useState('#ffffff');
+  const [enableShadow, setEnableShadow] = usePersistentState('slides.enableShadow', false);
+  const [shadowBlur, setShadowBlur] = usePersistentState('slides.shadowBlur', 10);
+  const [enableStroke, setEnableStroke] = usePersistentState('slides.enableStroke', false);
+  const [strokeWidth, setStrokeWidth] = usePersistentState('slides.strokeWidth', 2);
+  const [strokeColor, setStrokeColor] = usePersistentState('slides.strokeColor', '#ffffff');
 
   // Crop/Transform/Style State
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [roundness, setRoundness] = useState(0);
+  const [zoom, setZoom] = usePersistentState('slides.zoom', 1);
+  const [pan, setPan] = usePersistentState('slides.pan', { x: 0, y: 0 });
+  const [roundness, setRoundness] = usePersistentState('slides.roundness', 0);
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
 
@@ -74,8 +76,13 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const selectedPhoto = photos.find(p => p.id === selectedId);
 
+  const previousPhotoId = useRef(hasSavedState('slides.heading') ? selectedId : null);
+  const previousLayout = useRef<string | null>(hasSavedState('slides.heading') ? layout : null);
+
   // Reset layout settings when layout changes
   useEffect(() => {
+    if (previousLayout.current === (layout)) return;
+    previousLayout.current = layout;
       switch (layout) {
           case 'split-left':
           case 'split-right':
@@ -97,6 +104,7 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
   // Auto-fill text and load image
   useEffect(() => {
     if (selectedPhoto) {
+        if (previousPhotoId.current !== selectedId) {
         setHeading(selectedPhoto.title);
         setBodyText(selectedPhoto.description || "• 摄影作品展示\n• 捕捉光影瞬间\n• 艺术与技术的结合");
         
@@ -104,6 +112,9 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
         setZoom(1);
         setPan({ x: 0, y: 0 });
 
+        setSelectedId(selectedId);
+        previousPhotoId.current = selectedId;
+        }
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.src = selectedPhoto.url;
@@ -112,7 +123,7 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
             draw();
         };
     }
-  }, [selectedId]);
+  }, [selectedId, selectedPhoto?.url]);
 
   // Helper to wrap text with stroke support
   const wrapText = (ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, lineHeight: number, stroke: boolean) => {
@@ -476,12 +487,10 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
     draw();
   }, [draw]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!canvasRef.current) return;
-    const link = document.createElement('a');
-    link.download = `slide-${heading.replace(/\s+/g, '-').toLowerCase()}.png`;
-    link.href = canvasRef.current.toDataURL('image/png', 1.0);
-    link.click();
+    try { await downloadCanvas(canvasRef.current, `slide-${heading.replace(/\s+/g, '-').toLowerCase()}.png`); }
+    catch { alert('图片导出失败，请重试。'); }
   };
 
   const handleResetTransform = () => {
@@ -945,7 +954,7 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
                       <label className="text-xs text-skin-muted block">标题</label>
                       <input 
                         type="text" 
-                        value={heading}
+                        aria-label="演示标题" value={heading}
                         onChange={(e) => setHeading(e.target.value)}
                         className="w-full bg-skin-base border border-skin-border rounded-lg px-3 py-2 text-skin-text focus:outline-none focus:border-orange-500 transition-colors text-sm"
                       />
@@ -965,7 +974,7 @@ export const PPTStudio: React.FC<PPTStudioProps> = ({ photos }) => {
                       <label className="text-xs text-skin-muted block">正文</label>
                       <textarea 
                         rows={5}
-                        value={bodyText}
+                        aria-label="演示正文" value={bodyText}
                         onChange={(e) => setBodyText(e.target.value)}
                         className="w-full bg-skin-base border border-skin-border rounded-lg px-3 py-2 text-skin-text focus:outline-none focus:border-orange-500 transition-colors text-sm resize-none"
                         placeholder="输入正文内容..."
