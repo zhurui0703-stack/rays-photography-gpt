@@ -1,3 +1,4 @@
+import { confirmInPage } from './confirmation';
 import type { AIAnalysisResult, ChatMessage } from '../types';
 // Only this same-origin server endpoint receives AI requests. Never accept/store a key here.
 async function requestAI<T>(body: object): Promise<T> {
@@ -11,8 +12,8 @@ async function requestAI<T>(body: object): Promise<T> {
   if (!data.result) throw new Error('AI 返回内容为空，请重试。');
   return data.result;
 }
-export function confirmAITransfer(kind = '照片的压缩副本及相关文字'): boolean {
-  return window.confirm(`本次会将${kind}发送给 DeepSeek，产生 API 用量费用。原片仍保存在本机。\n是否继续？`);
+export function confirmAITransfer(kind = '照片的压缩副本及相关文字'): Promise<boolean> {
+  return confirmInPage(`本次会将${kind}发送给 DeepSeek，产生 API 用量费用。原片仍保存在本机。\n是否继续？`);
 }
 export async function imagePreview(url: string): Promise<string> {
   const image = new Image();

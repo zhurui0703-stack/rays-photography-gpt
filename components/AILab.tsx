@@ -32,7 +32,7 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
 
   useEffect(() => () => { requestId.current++; }, []);
   const handleSend = async () => {
-    if (busy.current || !input.trim() || !selectedPhoto || !confirmAITransfer()) return;
+    if (busy.current || !input.trim() || !selectedPhoto || !(await confirmAITransfer())) return;
     const userMsg: ChatMessage = { role: 'user', text: input.trim() };
     const history = messages.slice(1);
     const id = ++requestId.current;

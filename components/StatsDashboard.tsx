@@ -26,7 +26,7 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({ photos }) => {
   }, [photos]);
 
   const handleAnalyze = async () => {
-    if (loading || photos.length === 0 || !confirmAITransfer('作品的标题和标签（不发送照片）')) return;
+    if (loading || photos.length === 0 || !(await confirmAITransfer('作品的标题和标签（不发送照片）'))) return;
     setLoading(true); setError('');
     try { setAnalysis(await analyzePortfolioStyle(stats.tagList, stats.titles)); }
     catch (e) { setError(e instanceof Error ? e.message : '分析失败'); }

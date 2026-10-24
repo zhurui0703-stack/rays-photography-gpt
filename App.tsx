@@ -1,3 +1,4 @@
+import { confirmInPage } from './services/confirmation';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Photo, UploadStatus, AIAnalysisResult } from './types';
 import { usePersistentState } from './services/usePersistentState';
@@ -212,7 +213,7 @@ const App: React.FC = () => {
   }, [selectedPhoto]);
 
   const handleReanalyze = useCallback(async (photo: Photo) => {
-    if (reanalyzingId || aiSuggestion || !confirmAITransfer()) return;
+    if (reanalyzingId || aiSuggestion || !(await confirmAITransfer())) return;
     setReanalyzingId(photo.id); setAiError('');
     try {
       const result = await analyzeImage(photo.url, photo.userDescription);
@@ -222,13 +223,13 @@ const App: React.FC = () => {
     } finally { setReanalyzingId(null); }
   }, [reanalyzingId, aiSuggestion]);
 
-  const applyAISuggestion = () => {
+  const applyAISuggestion = async () => {
     if (!aiSuggestion) return;
     const { photo: original, result } = aiSuggestion;
     const current = photos.find(p => p.id === original.id);
     if (!current) { setAiError('这张照片已删除，建议未保存。'); setAiSuggestion(null); return; }
     if (current.title !== original.title || current.description !== original.description || JSON.stringify(current.tags) !== JSON.stringify(original.tags)) {
-      if (!window.confirm('分析期间照片信息已被修改。仍要用 AI 建议替换标题、描述、标签和评分吗？')) return;
+      if (!(await confirmInPage('分析期间照片信息已被修改。仍要用 AI 建议替换标题、描述、标签和评分吗？'))) return;
     }
     handleUpdatePhoto({ ...current, ...result });
     setAiSuggestion(null);

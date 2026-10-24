@@ -100,7 +100,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
   };
 
   const handleGenerate = async () => {
-    if (isGenerating || suggestion || !selectedIds.size || !confirmAITransfer()) return;
+    if (isGenerating || suggestion || !selectedIds.size || !(await confirmAITransfer())) return;
     const selectedPhotos = photos.filter(p => selectedIds.has(p.id));
     if (!selectedPhotos.length) { setAiError('请重新选择照片'); return; }
     setIsGenerating(true); setAiError('');

@@ -1,3 +1,4 @@
+import { ConfirmationDialog } from './components/ConfirmationDialog';
 import './styles.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -12,5 +13,6 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <App />
+    <ConfirmationDialog />
   </React.StrictMode>
 );
