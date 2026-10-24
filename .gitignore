@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Never commit provider keys or local runtime secrets
+.env
+.env.*
+!.env.example
+.dev.vars*

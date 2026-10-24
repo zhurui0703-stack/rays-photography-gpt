@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Photo } from '../types';
-import { analyzePortfolioStyle } from '../services/geminiService';
+import { analyzePortfolioStyle, confirmAITransfer } from '../services/deepseekService';
 import { BarChart3, PieChart, TrendingUp, Sparkles, Hash, Award, Camera } from 'lucide-react';
 
 interface StatsDashboardProps {
@@ -9,6 +9,7 @@ interface StatsDashboardProps {
 
 export const StatsDashboard: React.FC<StatsDashboardProps> = ({ photos }) => {
   const [analysis, setAnalysis] = useState<string | null>(null);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const stats = useMemo(() => {
@@ -25,11 +26,11 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({ photos }) => {
   }, [photos]);
 
   const handleAnalyze = async () => {
-    if (photos.length === 0) return;
-    setLoading(true);
-    const result = await analyzePortfolioStyle(stats.tagList, stats.titles);
-    setAnalysis(result);
-    setLoading(false);
+    if (loading || photos.length === 0 || !confirmAITransfer('作品的标题和标签（不发送照片）')) return;
+    setLoading(true); setError('');
+    try { setAnalysis(await analyzePortfolioStyle(stats.tagList, stats.titles)); }
+    catch (e) { setError(e instanceof Error ? e.message : '分析失败'); }
+    finally { setLoading(false); }
   };
 
   if (photos.length === 0) {
@@ -123,10 +124,11 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({ photos }) => {
                 </div>
                 
                 <div className="flex-1 rounded-xl bg-skin-base/50 border border-skin-border/50 p-6 flex items-center justify-center">
+                    {error && <p role="alert" className="text-red-500">{error}</p>}
                     {loading ? (
                         <div className="flex flex-col items-center gap-3">
                             <div className="w-8 h-8 border-2 border-skin-border border-t-orange-500 rounded-full animate-spin"></div>
-                            <span className="text-skin-muted text-sm">Gemini 正在分析您的作品库...</span>
+                            <span className="text-skin-muted text-sm">DeepSeek 正在分析标题与标签…</span>
                         </div>
                     ) : analysis ? (
                         <div className="prose prose-sm prose-stone text-skin-text">
@@ -135,7 +137,7 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({ photos }) => {
                     ) : (
                         <div className="text-center text-skin-muted">
                             <p>点击分析按钮</p>
-                            <p className="text-sm mt-1">获取您的专属摄影风格评估</p>
+                            <p className="text-sm mt-1">根据标题与标签总结题材倾向（不看原图）</p>
                         </div>
                     )}
                 </div>
