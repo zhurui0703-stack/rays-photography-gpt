@@ -1,7 +1,6 @@
-import { AI_DISABLED_MESSAGE } from '../services/aiAvailability';
 import React, { useState, useRef, useEffect } from 'react';
 import { Photo, ChatMessage } from '../types';
-import { chatAboutPhoto } from '../services/geminiService';
+import { chatAboutPhoto, confirmAITransfer } from '../services/deepseekService';
 import { Send, Sparkles, MessageSquare } from 'lucide-react';
 
 interface AILabProps {
@@ -13,12 +12,16 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
+  const busy = useRef(false);
+  const [chatError, setChatError] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    requestId.current++; busy.current = false; setLoading(false); setChatError('');
     if (selectedPhoto) {
       setMessages([
-        { role: 'ai', text: AI_DISABLED_MESSAGE }
+        { role: 'ai', text: '选择问题后发送，即可向 DeepSeek 咨询构图、光影与后期思路。发送时会上传这张照片的压缩副本。' }
       ]);
     }
   }, [selectedPhoto]);
@@ -27,35 +30,23 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  useEffect(() => () => { requestId.current++; }, []);
   const handleSend = async () => {
-    if (!input.trim() || !selectedPhoto) return;
-    
-    const userMsg: ChatMessage = { role: 'user', text: input };
-    setMessages(prev => [...prev, userMsg]);
-    setInput('');
-    setLoading(true);
-
-    // Get Base64 from URL (in a real app, you might store the base64 or have a better way to retrieve it)
-    // Here we re-fetch the blob to get base64 since we are using objectURLs
+    if (busy.current || !input.trim() || !selectedPhoto || !(await confirmAITransfer())) return;
+    const userMsg: ChatMessage = { role: 'user', text: input.trim() };
+    const history = messages.slice(1);
+    const id = ++requestId.current;
+    busy.current = true; setLoading(true); setChatError('');
+    setMessages(prev => [...prev, userMsg]); setInput('');
     try {
-      const response = await fetch(selectedPhoto.url);
-      const blob = await response.blob();
-      const reader = new FileReader();
-      
-      reader.onloadend = async () => {
-        const base64data = (reader.result as string).split(',')[1];
-        const aiResponseText = await chatAboutPhoto(base64data, userMsg.text);
-        
-        setMessages(prev => [...prev, { role: 'ai', text: aiResponseText }]);
-        setLoading(false);
-      };
-      
-      reader.readAsDataURL(blob);
-    } catch (e) {
-        console.error("Error fetching image for chat", e);
-        setMessages(prev => [...prev, { role: 'ai', text: "抱歉，处理图片时出现错误。" }]);
-        setLoading(false);
-    }
+      const reply = await chatAboutPhoto(selectedPhoto.url, userMsg.text, history);
+      if (id === requestId.current) setMessages(prev => [...prev, { role: 'ai', text: reply }]);
+    } catch (error) {
+      if (id === requestId.current) {
+        setChatError(error instanceof Error ? error.message : 'AI 请求失败');
+        setMessages(prev => prev.slice(0, -1)); setInput(userMsg.text);
+      }
+    } finally { if (id === requestId.current) { busy.current = false; setLoading(false); } }
   };
 
   if (photos.length === 0) {
@@ -81,6 +72,7 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
           {photos.map(p => (
             <button
               key={p.id}
+              disabled={loading}
               onClick={() => setSelectedPhoto(p)}
               className={`w-full flex items-center gap-3 p-2 rounded-lg transition-colors text-left ${selectedPhoto?.id === p.id ? 'bg-orange-500/20 ring-1 ring-orange-500/50' : 'hover:bg-skin-element'}`}
             >
@@ -137,9 +129,13 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
            </div>
 
            <div className="p-4 border-t border-skin-border bg-skin-card">
+             <p className="text-xs text-skin-muted mb-2">DeepSeek · 点击发送才调用 · 当前对话切换照片后清空</p>
+             {chatError && <p role="alert" className="text-sm text-red-500 mb-2">{chatError} 可重新发送。</p>}
              <div className="flex gap-2">
                <input 
-                  type="text" 
+                  type="text"
+                  maxLength={2000}
+                  disabled={loading}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
@@ -148,6 +144,7 @@ export const AILab: React.FC<AILabProps> = ({ photos }) => {
                />
                <button 
                 onClick={handleSend}
+                aria-label="发送给 DeepSeek"
                 disabled={loading || !input.trim()}
                 className="p-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 disabled:hover:bg-orange-600 rounded-full text-white transition-colors"
                >

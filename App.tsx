@@ -1,8 +1,9 @@
+import { confirmInPage } from './services/confirmation';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Photo, UploadStatus } from './types';
+import { Photo, UploadStatus, AIAnalysisResult } from './types';
 import { usePersistentState } from './services/usePersistentState';
-import { AI_ENABLED, AI_DISABLED_MESSAGE } from './services/aiAvailability';
-import { analyzeImage } from './services/geminiService';
+import { useAIStatus } from './services/aiAvailability';
+import { analyzeImage, confirmAITransfer } from './services/deepseekService';
 import { loadLocalPhotos, saveLocalPhotos } from './services/localPhotoStore';
 import { PhotoUpload } from './components/PhotoUpload';
 import { PhotoGrid } from './components/PhotoGrid';
@@ -24,6 +25,9 @@ type Theme = 'dark' | 'light' | 'warm';
 const createLocalId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 
 const App: React.FC = () => {
+  const aiStatus = useAIStatus();
+  const [aiSuggestion, setAiSuggestion] = useState<{photo: Photo, result: AIAnalysisResult} | null>(null);
+  const [aiError, setAiError] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [storageReady, setStorageReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
@@ -163,31 +167,14 @@ const App: React.FC = () => {
       // 1. Create a local URL for immediate display
       const objectUrl = URL.createObjectURL(file);
 
-      // 2. Convert to Base64 for Gemini
-      const base64 = AI_ENABLED ? await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-            const result = reader.result as string;
-            // Remove the data URL prefix (e.g., "data:image/jpeg;base64,")
-            const base64String = result.split(',')[1];
-            resolve(base64String);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      }) : "";
-
-      // 3. Analyze with Gemini
-      const analysis = await analyzeImage(base64);
-
       const newPhoto: Photo = {
         id: createLocalId(),
         url: objectUrl,
-        title: AI_ENABLED ? analysis.title : file.name.replace(/\.[^.]+$/, ''),
-        description: AI_ENABLED ? analysis.description : '',
+        title: file.name.replace(/\.[^.]+$/, ''),
+        description: '',
         userDescription: userDescription, // Store user description
-        tags: AI_ENABLED ? analysis.tags : [],
-        score: analysis.score,
-        detailedScore: analysis.detailedScore, // Store detailed scores
+        tags: [],
+        score: 0,
         timestamp: Date.now(),
         fileSize: (file.size / 1024 / 1024).toFixed(2) + ' MB',
         dimensions: await new Promise<string>((resolve, reject) => {
@@ -226,41 +213,27 @@ const App: React.FC = () => {
   }, [selectedPhoto]);
 
   const handleReanalyze = useCallback(async (photo: Photo) => {
-    if (!AI_ENABLED) { alert(AI_DISABLED_MESSAGE); return; }
-    if (reanalyzingId) return; 
-    if (!window.confirm(`确定要让 AI 重新分析 "${photo.title}" 吗？\n这将重新生成标题、描述、标签和评分。`)) return;
-
-    setReanalyzingId(photo.id);
+    if (reanalyzingId || aiSuggestion || !(await confirmAITransfer())) return;
+    setReanalyzingId(photo.id); setAiError('');
     try {
-        const response = await fetch(photo.url);
-        const blob = await response.blob();
-        
-        const base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-        });
+      const result = await analyzeImage(photo.url, photo.userDescription);
+      setAiSuggestion({ photo, result });
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : '分析失败，请稍后重试。');
+    } finally { setReanalyzingId(null); }
+  }, [reanalyzingId, aiSuggestion]);
 
-        const analysis = await analyzeImage(base64);
-        
-        const updatedPhoto: Photo = {
-            ...photo,
-            title: analysis.title,
-            description: analysis.description,
-            tags: analysis.tags,
-            score: analysis.score,
-            detailedScore: analysis.detailedScore
-        };
-
-        handleUpdatePhoto(updatedPhoto);
-    } catch (e) {
-        console.error("Re-analyze error", e);
-        alert("分析失败，请检查网络连接或稍后重试。");
-    } finally {
-        setReanalyzingId(null);
+  const applyAISuggestion = async () => {
+    if (!aiSuggestion) return;
+    const { photo: original, result } = aiSuggestion;
+    const current = photos.find(p => p.id === original.id);
+    if (!current) { setAiError('这张照片已删除，建议未保存。'); setAiSuggestion(null); return; }
+    if (current.title !== original.title || current.description !== original.description || JSON.stringify(current.tags) !== JSON.stringify(original.tags)) {
+      if (!(await confirmInPage('分析期间照片信息已被修改。仍要用 AI 建议替换标题、描述、标签和评分吗？'))) return;
     }
-  }, [reanalyzingId, handleUpdatePhoto]);
+    handleUpdatePhoto({ ...current, ...result });
+    setAiSuggestion(null);
+  };
 
   // Comment Handlers
   const handleAddComment = useCallback((photoId: string, text: string) => {
@@ -465,7 +438,8 @@ const App: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 text-xs text-skin-muted flex flex-wrap gap-x-4 gap-y-2" role="status">
         <span>{saveStatus === 'loading' ? '正在读取照片…' : saveStatus === 'saving' ? '正在保存，请稍候…' : saveStatus === 'saved' ? '照片已保存到此浏览器' : '保存异常'}</span>
         <span>本机保存 · 不跨设备同步</span>
-        <span>AI 暂未接入 · 可手动编辑与设计</span>
+        <span>{aiStatus}</span>
+        {aiError && <p className="w-full text-red-500" role="alert">{aiError}</p>}
         {storageError && <p className="w-full text-red-500" role="alert">{storageError}</p>}
         {draftError && <p className="w-full text-red-500" role="alert">设计草稿未能保存，请检查浏览器存储权限和空间，并及时导出作品。</p>}
       </div>
@@ -751,6 +725,23 @@ const App: React.FC = () => {
         )}
       </main>
 
+      {aiSuggestion && (
+        <div className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-label="AI 分析建议">
+          <div className="bg-skin-card border border-skin-border text-skin-text rounded-2xl p-6 w-full max-w-2xl max-h-[85vh] overflow-auto">
+            <h2 className="text-xl font-bold mb-2">DeepSeek 分析建议</h2>
+            <p className="text-sm text-skin-muted mb-4">尚未修改原内容。采纳后替换标题、描述、标签和评分；摄影师手记保留。评分仅供参考。</p>
+            <p className="text-sm text-skin-muted">原标题：{aiSuggestion.photo.title}</p>
+            <h3 className="text-lg font-semibold mt-4">{aiSuggestion.result.title}</h3>
+            <p className="my-4 whitespace-pre-wrap">{aiSuggestion.result.description}</p>
+            <p>{aiSuggestion.result.tags.map(t => '#' + t).join(' · ')}</p>
+            <p className="mt-4">参考评分：{aiSuggestion.result.score} / 100</p>
+            <div className="flex gap-3 mt-6">
+              <button onClick={applyAISuggestion} className="bg-orange-600 text-white rounded-lg px-4 py-2">采纳并保存</button>
+              <button onClick={() => setAiSuggestion(null)} className="bg-skin-element rounded-lg px-4 py-2">保留原内容</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Upload Modal */}
       {showUploadModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
@@ -770,8 +761,8 @@ const App: React.FC = () => {
               {isUploading ? (
                 <div className="py-12 flex flex-col items-center justify-center text-center">
                   <Loader />
-                  <p className="mt-4 text-skin-text font-medium">Gemini 正在分析中...</p>
-                  <p className="text-sm text-skin-muted mt-2">正在评估构图、光影与氛围...</p>
+                  <p className="mt-4 text-skin-text font-medium">正在保存照片…</p>
+                  <p className="text-sm text-skin-muted mt-2">上传不会调用 AI，照片只保存在此浏览器。</p>
                 </div>
               ) : (
                 <PhotoUpload onFileSelect={handleFileUpload} />

@@ -1,9 +1,8 @@
-import { AI_ENABLED, AI_DISABLED_MESSAGE } from '../services/aiAvailability';
 import { usePersistentState, hasSavedState } from '../services/usePersistentState';
 import React, { useState, useEffect, useRef } from 'react';
 import { Photo } from '../types';
 import { PhotoGrid } from './PhotoGrid';
-import { generateStory } from '../services/geminiService';
+import { generateStory, confirmAITransfer } from '../services/deepseekService';
 import { BookOpen, Sparkles, Loader as LoaderIcon, PenTool, Copy, Check, Edit2, Save, X, Download, Feather, Palette, Type, Layout } from 'lucide-react';
 
 interface StoryGeneratorProps {
@@ -53,6 +52,8 @@ const TEXT_COLORS = ['#1c1917', '#44403c', '#78716c', '#000000', '#ffffff', '#e7
 export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
   const [selectedIds, setSelectedIds] = usePersistentState<Set<string>>('story.selectedIds', new Set());
   const [story, setStory] = usePersistentState<{title: string, content: string} | null>('story.story', null);
+  const [suggestion, setSuggestion] = useState<{title:string,content:string} | null>(null);
+  const [aiError, setAiError] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [genre, setGenre] = usePersistentState<Genre>('story.genre', 'prose');
@@ -99,19 +100,14 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
   };
 
   const handleGenerate = async () => {
-    if (!AI_ENABLED) { alert(AI_DISABLED_MESSAGE); return; }
-    if (selectedIds.size === 0) return;
-    setIsGenerating(true);
-    setIsEditing(false);
-    setIsStyling(false);
-    setStory(null);
-    
+    if (isGenerating || suggestion || !selectedIds.size || !(await confirmAITransfer())) return;
     const selectedPhotos = photos.filter(p => selectedIds.has(p.id));
-    const urls = selectedPhotos.map(p => p.url);
-    
-    const result = await generateStory(urls, genre, length);
-    setStory(result);
-    setIsGenerating(false);
+    if (!selectedPhotos.length) { setAiError('请重新选择照片'); return; }
+    setIsGenerating(true); setAiError('');
+    try {
+      setSuggestion(await generateStory(selectedPhotos.map(p => p.url), genre, length, selectedPhotos.map(p => p.userDescription || '')));
+    } catch (e) { setAiError(e instanceof Error ? e.message : '生成失败'); }
+    finally { setIsGenerating(false); }
   };
 
   const handleCopy = async () => {
@@ -267,7 +263,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
       ctx.fillStyle = styleConfig.bodyColor; 
       ctx.globalAlpha = 0.6; // Muted look for meta
       ctx.font = `16px ${styleConfig.font.value}`;
-      ctx.fillText(`{AI_ENABLED ? 'By Gemini' : '摄影手记'}  •  ${draftDate}`, PADDING, cursorY);
+      ctx.fillText(`摄影手记  •  ${draftDate}`, PADDING, cursorY);
       ctx.globalAlpha = 1.0;
       
       // Draw Separator Line
@@ -357,6 +353,22 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] animate-fade-in gap-6">
+        {aiError && <p role="alert" className="text-red-500">{aiError}</p>}
+        {suggestion && (
+          <div className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-label="AI 故事建议">
+            <div className="bg-skin-card border border-skin-border rounded-2xl p-6 text-skin-text max-w-2xl w-full max-h-[85vh] overflow-auto">
+              <h2 className="font-bold text-xl">DeepSeek 故事建议</h2>
+              <p className="text-sm text-skin-muted my-3">原故事和草稿尚未改变。采纳后替换当前故事；AI 创作内容请自行核实。</p>
+              <h3 className="font-semibold">{suggestion.title}</h3>
+              <p className="whitespace-pre-wrap my-4">{suggestion.content}</p>
+              <div className="flex gap-3">
+                <button className="px-4 py-2 rounded-lg bg-orange-600 text-white" onClick={() => { setStory(suggestion); setSuggestion(null); setIsEditing(false); }}>采纳故事</button>
+                <button className="px-4 py-2 rounded-lg bg-skin-element" onClick={() => setSuggestion(null)}>保留原故事</button>
+              </div>
+            </div>
+          </div>
+        )}
+
       
       {/* Header */}
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 bg-skin-card/50 p-6 rounded-2xl border border-skin-border">
@@ -364,7 +376,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
             <h2 className="text-2xl font-bold text-skin-text flex items-center gap-2">
                 <PenTool className="text-orange-500" /> Storyteller
             </h2>
-            <p className="text-skin-muted text-sm mt-1">选择照片并手动撰写故事；AI 生成功能暂未接入。</p>
+            <p className="text-skin-muted text-sm mt-1">手动撰写，或选照片让 DeepSeek 创作。AI 结果采纳后才替换当前故事。</p>
         </div>
         
         <div className="flex flex-col md:flex-row items-start md:items-center gap-4 w-full xl:w-auto">
@@ -418,7 +430,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                  }} className="px-4 py-2 rounded-full border border-skin-border text-sm whitespace-nowrap">手动写故事</button>
                  <button
                     onClick={handleGenerate}
-                    disabled={selectedIds.size === 0 || isGenerating}
+                    disabled={selectedIds.size === 0 || isGenerating || !!suggestion}
                     className={`flex items-center gap-2 px-6 py-2.5 rounded-full font-bold text-sm transition-all whitespace-nowrap ${
                         selectedIds.size > 0 && !isGenerating
                         ? 'bg-gradient-to-r from-orange-600 to-rose-600 text-white shadow-lg hover:shadow-orange-500/25 active:scale-95'
@@ -426,7 +438,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                     }`}
                  >
                     {isGenerating ? <LoaderIcon className="animate-spin" size={16} /> : <Sparkles size={16} />}
-                    {isGenerating ? '创作中...' : '生成故事'}
+                    {isGenerating ? 'DeepSeek 创作中...' : '生成故事'}
                  </button>
              </div>
         </div>
@@ -653,7 +665,7 @@ export const StoryGenerator: React.FC<StoryGeneratorProps> = ({ photos }) => {
                                     className="flex items-center gap-2 text-xs uppercase tracking-wider mt-2 opacity-60"
                                     style={{ color: styleConfig.bodyColor }}
                                 >
-                                    <span>{AI_ENABLED ? 'By Gemini' : '摄影手记'}</span>
+                                    <span>摄影手记</span>
                                     <span>•</span>
                                     <span className="bg-black/5 px-1.5 py-0.5 rounded font-bold">
                                         {GENRE_OPTIONS.find(g => g.id === genre)?.label}

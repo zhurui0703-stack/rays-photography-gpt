@@ -1,5 +1,5 @@
 {
   "name": "最新Copy of RAY's photograph3",
-  "description": "一个极简主义的 AI 驱动摄影作品集网站，使用 Gemini 自动为您的照片生成标题、描述和标签。",
+  "description": "个人摄影作品集，保留手动照片管理与设计，通过安全服务端接口按需调用 DeepSeek。",
   "requestFramePermissions": []
 }
